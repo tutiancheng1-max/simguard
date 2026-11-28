@@ -38,6 +38,17 @@ def _detect_lang():
     v = os.environ.get("SIMGUARD_LANG", "").strip().lower()
     if v in ("zh", "en", "both"):
         return v
+    here = pathlib.Path.cwd()                    # 项目配置里的 lang
+    for d in [here] + list(here.parents):
+        f = d / "simguard.project.json"
+        if f.is_file():
+            try:
+                v = str(json.loads(f.read_text(encoding="utf-8-sig")).get("lang", "")).lower()
+            except (OSError, ValueError, AttributeError):
+                v = ""
+            if v in ("zh", "en", "both"):
+                return v
+            break
     loc = ""
     try:
         import locale
@@ -76,7 +87,7 @@ REPORT_OVERALL = ("PASS", "PARTIAL", "FAIL", "BLOCKED")
 REPORT_CHECK = ("PASS", "FAIL", "NOT_DONE", "NA")
 REPORT_VERDICT = ("PASS", "FAIL", "NOT_DONE")
 REQUIRED_CHECKS = ("resolution_convergence", "independent_validation", "readback")
-NO_NA_CHECKS = ("independent_validation", "readback")   # 这两项不能写 NA
+NO_NA_CHECKS = ("independent_validation", "readback")   # 不能写 NA；readback 只在没有求解器模型时例外
 MODEL_SOLVERS = ("comsol", "lumerical", "fluent")       # 这些求解器有保存的模型，必须读回
 
 # 只放跨项目都成立的规则；项目自己的规则写进 simguard.project.json。
@@ -1096,6 +1107,12 @@ def criteria_errors(rows, criteria, overall):
     return errs
 
 
+def no_solver_model(manifest):
+    """没有保存的求解器模型可读（例如纯 Python 后处理），并且写明了原因。"""
+    rb = manifest.get("readback")
+    return isinstance(rb, dict) and bool(rb.get("not_applicable")) and manifest.get("solver") not in MODEL_SOLVERS
+
+
 def report_errors(run, project):
     f = run / "REPORT.md"
     if not f.is_file():
@@ -1111,9 +1128,13 @@ def report_errors(run, project):
     for name in required:
         if name not in checks:
             errs.append(T(f"检查表缺少 {name}", f"checks table missing {name}"))
+    mf = run / "manifest.json"
+    manifest = read_json(mf) if mf.is_file() else {}
     for name, (status, evidence) in checks.items():
         if status in ("PASS", "NA") and not evidence:
             errs.append(T(f"{name} 标了 {status}，但没写证据或原因", f"{name} is {status} but has no evidence or reason"))
+        if status == "NA" and name == "readback" and no_solver_model(manifest):
+            continue                              # preflight 已核对过 not_applicable
         if status == "NA" and name in NO_NA_CHECKS:
             errs.append(T(f"{name} 不能写 NA：没做就写 NOT_DONE", f"{name} cannot be NA: write NOT_DONE if not done"))
     bad = [n for n in required if checks.get(n, ("",))[0] in ("NOT_DONE", "FAIL")]
@@ -1122,9 +1143,8 @@ def report_errors(run, project):
     gate_f = run / "gate.json"
     if gate_f.is_file():
         errs += criteria_errors(rows, read_json(gate_f).get("criteria", []), overall)
-    mf = run / "manifest.json"
-    if mf.is_file():
-        res_errs = result_errors(run, read_json(mf))
+    if manifest:
+        res_errs = result_errors(run, manifest)
         if res_errs and overall == "PASS":
             errs += [T(f"结果检查不通过，Overall 不能写 PASS：{e}", f"result check failed, Overall cannot be PASS: {e}") for e in res_errs]
         elif res_errs:

@@ -239,6 +239,25 @@ class Report(Base):
         self.report("PARTIAL", rb="NA")
         self.assertIn("readback 不能写 NA", run("report", self.run_dir).stdout)
 
+    def test_readback_na_allowed_without_solver_model(self):
+        """纯 Python 计算没有模型可读：写明原因时可以写 NA；independent_validation 仍不行。"""
+        self.manifest["solver"] = "python"
+        self.manifest["readback"] = {"not_applicable": "no solver model"}
+        self.ready()
+        self.report("PASS", rb="NA")
+        r = run("report", self.run_dir)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        f = self.run_dir / "REPORT.md"
+        f.write_text(f.read_text(encoding="utf-8").replace("independent_validation | PASS", "independent_validation | NA"),
+                     encoding="utf-8")
+        self.assertIn("independent_validation 不能写 NA", run("report", self.run_dir).stdout)
+
+    def test_comsol_readback_na_still_refused(self):
+        self.manifest["readback"] = {"not_applicable": "lazy"}      # solver=comsol
+        self.ready()
+        self.report("PARTIAL", rb="NA")
+        self.assertIn("readback 不能写 NA", run("report", self.run_dir).stdout)
+
     def test_nan_result_blocks_pass(self):
         self.manifest["outputs"] = ["result.json"]
         self.ready()
@@ -530,6 +549,16 @@ class Language(unittest.TestCase):
         report = (run_dir / "REPORT.md").read_text(encoding="utf-8")
         self.assertIn("## Criteria results", report)
         self.assertIn("TODO the one question", (run_dir / "gate.json").read_text(encoding="utf-8"))
+
+    def test_lang_from_project_config(self):
+        env = {k: v for k, v in os.environ.items() if k != "SIMGUARD_LANG"}
+        for lang, want in (("zh", "已生成"), ("en", "created")):
+            d = self.dir / lang
+            d.mkdir()
+            (d / "simguard.project.json").write_text(json.dumps({"lang": lang}), encoding="utf-8")
+            r = subprocess.run([sys.executable, str(SG), "init", str(d / "r")], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", env=env, cwd=d)
+            self.assertIn(want, r.stdout)
 
     def test_both_languages(self):
         r = self.sg("both", "readback", self.dir / "missing.mph")

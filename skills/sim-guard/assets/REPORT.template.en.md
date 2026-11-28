@@ -14,7 +14,7 @@ Answer `gate.json` item by item: exactly one row per criterion, id identical to 
 
 ## Checks
 
-Status must be PASS, FAIL, NOT_DONE or NA. PASS or NA needs evidence or a reason. independent_validation and readback cannot be NA.
+Status must be PASS, FAIL, NOT_DONE or NA. PASS or NA needs evidence or a reason. independent_validation cannot be NA; readback can be NA only when there is no solver model.
 
 | check | status | evidence |
 |---|---|---|

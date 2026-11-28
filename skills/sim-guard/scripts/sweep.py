@@ -31,36 +31,7 @@ import time
 import sg
 
 
-def _detect_lang():
-    v = os.environ.get("SIMGUARD_LANG", "").strip().lower()
-    if v in ("zh", "en", "both"):
-        return v
-    loc = ""
-    try:
-        import locale
-        loc = (locale.getlocale()[0] or "")
-    except Exception:
-        pass
-    if not loc and os.name == "nt":
-        try:
-            import ctypes
-            return "zh" if (ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF) == 0x04 else "en"
-        except Exception:
-            pass
-    return "zh" if loc.lower().startswith(("zh", "chinese")) else "en"
-
-
-LANG = _detect_lang()
-
-
-def T(zh, en):
-    """Pick the message language: SIMGUARD_LANG=zh|en|both, default from the OS locale."""
-    if LANG == "zh":
-        return zh
-    if LANG == "en":
-        return en
-    return f"{zh}\n{en}" if "\n" in zh else f"{zh} / {en}"
-
+LANG, T = sg.LANG, sg.T
 
 # 只包住已经翻译过的内容时用这些标点，避免 both 模式把整句重复两遍
 COLON = "：" if LANG == "zh" else ": "

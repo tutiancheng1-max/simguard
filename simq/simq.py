@@ -39,6 +39,13 @@ def _detect_lang():
     v = os.environ.get("SIMGUARD_LANG", "").strip().lower()
     if v in ("zh", "en", "both"):
         return v
+    try:                                         # config.json 里的 lang
+        cfg = pathlib.Path(os.environ.get("SIMQ_HOME") or pathlib.Path(__file__).resolve().parent) / "config.json"
+        v = str(json.loads(cfg.read_text(encoding="utf-8-sig")).get("lang", "")).lower()
+        if v in ("zh", "en", "both"):
+            return v
+    except (OSError, ValueError, AttributeError):
+        pass
     loc = ""
     try:
         import locale
@@ -66,7 +73,7 @@ def T(zh, en):
     return f"{zh}\n{en}" if "\n" in zh else f"{zh} / {en}"
 
 
-HERE =pathlib.Path(__file__).resolve().parent
+HERE = pathlib.Path(__file__).resolve().parent
 DATA = pathlib.Path(os.environ.get("SIMQ_HOME") or HERE)   # 配置、任务和日志放在这里
 JOBS = DATA / "jobs"
 CONFIG = DATA / "config.json"

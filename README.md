@@ -64,7 +64,7 @@ Copy-Item -Recurse skills\sim-guard $HOME\.claude\skills\sim-guard
 
 Set the environment variable `SIMQ_PY` to the absolute path of `simq.py`, or put a `simguard.project.json` with `simq_py` in the project root.
 
-**Output language.** Messages from `sg.py`, `sweep.py` and `simq.py` follow your OS language (Chinese or English). Override with the environment variable `SIMGUARD_LANG=en`, `zh`, or `both` (both languages on each line).
+**Output language.** Messages from `sg.py`, `sweep.py` and `simq.py` follow your OS language (Chinese or English). Override with the environment variable `SIMGUARD_LANG=en`, `zh`, or `both` (both languages on each line), or put `"lang": "en"` in `simguard.project.json` and `simq/config.json`.
 
 **4. Configure project rules (optional)**
 
