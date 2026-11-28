@@ -114,7 +114,7 @@ python sg.py submit <run_dir> --script run.ps1 --sw comsol --est 3
 python sg.py report <run_dir>
 ```
 
-先按模板填完 `REPORT.md` 的每一段再运行：`判据结果` 表每条判据正好一行，结论写 PASS、FAIL 或 NOT_DONE；`检查` 表每项都给状态和证据。没做的检查就写 `NOT_DONE`：报告的价值在于让读者知道哪些还没验证。`independent_validation` 和 `readback` 不能写 `NA`。
+先按模板填完 `REPORT.md` 的每一段再运行：`判据结果` 表每条判据正好一行，结论写 PASS、FAIL 或 NOT_DONE；`检查` 表每项都给状态和证据。没做的检查就写 `NOT_DONE`：报告的价值在于让读者知道哪些还没验证。`independent_validation` 不能写 `NA`。`readback` 只有在没有求解器模型（如纯 Python 后处理），且 manifest 写了 `readback.not_applicable` 和原因时才能写 `NA`。
 
 下面任何一种情况，脚本都不接受 `Overall: PASS`：必查项没做或没通过；有判据不是 PASS；结果文件里有 NaN；`manifest.result_expect` 不满足。
 

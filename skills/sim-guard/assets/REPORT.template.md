@@ -14,7 +14,7 @@ Overall: TODO
 
 ## 检查
 
-状态只能写 PASS、FAIL、NOT_DONE 或 NA。写 PASS 或 NA 时必须给证据或原因。independent_validation 和 readback 不能写 NA。
+状态只能写 PASS、FAIL、NOT_DONE 或 NA。写 PASS 或 NA 时必须给证据或原因。independent_validation 不能写 NA；readback 只有没有求解器模型时才能写 NA。
 
 | check | 状态 | 证据 |
 |---|---|---|

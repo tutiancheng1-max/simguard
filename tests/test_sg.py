@@ -1,7 +1,10 @@
 # -*- coding: utf-8 -*-
 """运行：python -m unittest discover -s tests"""
-import json
 import os
+
+os.environ["SIMGUARD_LANG"] = "zh"   # 先于导入 sg 设置；子进程继承，现有中文断言保持成立
+
+import json
 import pathlib
 import subprocess
 import sys
@@ -232,6 +235,25 @@ class Report(Base):
         self.assertIn("判据 1 要正好一行", run("report", self.run_dir).stdout)
 
     def test_na_not_allowed_for_readback(self):
+        self.ready()
+        self.report("PARTIAL", rb="NA")
+        self.assertIn("readback 不能写 NA", run("report", self.run_dir).stdout)
+
+    def test_readback_na_allowed_without_solver_model(self):
+        """纯 Python 计算没有模型可读：写明原因时可以写 NA；independent_validation 仍不行。"""
+        self.manifest["solver"] = "python"
+        self.manifest["readback"] = {"not_applicable": "no solver model"}
+        self.ready()
+        self.report("PASS", rb="NA")
+        r = run("report", self.run_dir)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        f = self.run_dir / "REPORT.md"
+        f.write_text(f.read_text(encoding="utf-8").replace("independent_validation | PASS", "independent_validation | NA"),
+                     encoding="utf-8")
+        self.assertIn("independent_validation 不能写 NA", run("report", self.run_dir).stdout)
+
+    def test_comsol_readback_na_still_refused(self):
+        self.manifest["readback"] = {"not_applicable": "lazy"}      # solver=comsol
         self.ready()
         self.report("PARTIAL", rb="NA")
         self.assertIn("readback 不能写 NA", run("report", self.run_dir).stdout)
@@ -501,6 +523,60 @@ class Autostart(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("/SC ONLOGON", r.stdout)
         self.assertIn("_dispatch", r.stdout)
+
+
+class Language(unittest.TestCase):
+    """SIMGUARD_LANG 切换输出语言；失败分类同时认中英文日志。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = pathlib.Path(self.tmp.name)
+
+    def sg(self, lang, *args):
+        return run(*args, env=dict(os.environ, SIMGUARD_LANG=lang))
+
+    def test_english_error_and_template(self):
+        r = self.sg("en", "readback", self.dir / "missing.mph")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("error: ", r.stderr)
+        self.assertIn("cannot read model settings", r.stderr)
+        self.assertNotIn("读不出", r.stderr)
+        run_dir = self.dir / "run_en"
+        r = self.sg("en", "init", run_dir)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("created: REPORT.md", r.stdout)
+        report = (run_dir / "REPORT.md").read_text(encoding="utf-8")
+        self.assertIn("## Criteria results", report)
+        self.assertIn("TODO the one question", (run_dir / "gate.json").read_text(encoding="utf-8"))
+
+    def test_lang_from_project_config(self):
+        env = {k: v for k, v in os.environ.items() if k != "SIMGUARD_LANG"}
+        for lang, want in (("zh", "已生成"), ("en", "created")):
+            d = self.dir / lang
+            d.mkdir()
+            (d / "simguard.project.json").write_text(json.dumps({"lang": lang}), encoding="utf-8")
+            r = subprocess.run([sys.executable, str(SG), "init", str(d / "r")], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", env=env, cwd=d)
+            self.assertIn(want, r.stdout)
+
+    def test_both_languages(self):
+        r = self.sg("both", "readback", self.dir / "missing.mph")
+        self.assertIn("读不出模型设置", r.stderr)
+        self.assertIn("cannot read model settings", r.stderr)
+        run_dir = self.dir / "run_both"
+        r = self.sg("both", "init", run_dir)
+        self.assertIn("已生成：REPORT.md / created: REPORT.md", r.stdout)
+        self.assertIn("## 判据结果", (run_dir / "REPORT.md").read_text(encoding="utf-8"))
+
+    def test_classify_failure_english(self):
+        sys.path.insert(0, str(SG.parent))
+        import sg
+        self.assertEqual(sg.classify_failure("exceeded declared memory")[0], "memory")
+        self.assertEqual(sg.classify_failure("COMSOL license pool full (2)")[0], "license")
+        self.assertEqual(sg.classify_failure("超过声明内存")[0], "memory")
+        self.assertEqual(sg.classify_failure("compile failed")[0], "config")
+        self.assertEqual(sg.classify_failure("script does not exist")[0], "config")
 
 
 if __name__ == "__main__":
