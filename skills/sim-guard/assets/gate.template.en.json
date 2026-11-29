@@ -1,12 +1,40 @@
 {
   "question": "TODO the one question this run must answer",
+  "probes": [
+    {
+      "id": "P1",
+      "name": "TODO physical quantity, e.g. current per tip",
+      "basis": "TODO where the prediction comes from: formula, numbers, hand result",
+      "before": [
+        "TODO stage that must not be submitted if this fails, e.g. track"
+      ],
+      "sources": {
+        "main": "TODO result file"
+      },
+      "expect": [
+        {
+          "select": "TODO source:key",
+          "op": "range",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    }
+  ],
   "criteria": [
-    {"id": "G1", "metric": "TODO metric name", "op": ">=", "threshold": 0, "unit": "TODO"}
+    {
+      "id": "G1",
+      "metric": "TODO metric name",
+      "op": ">=",
+      "threshold": 0,
+      "unit": "TODO"
+    }
   ],
   "validation": {
     "kind": "TODO analytic_limit | conservation | independent_method | literature_reproduction | experiment",
     "description": "TODO how it is validated and against what reference",
-    "shares_code_with_model": true
+    "shares_code_with_model": true,
+    "data": []
   },
   "on_fail": "TODO what to do if it fails"
 }

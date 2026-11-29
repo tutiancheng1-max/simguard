@@ -1,12 +1,40 @@
 {
   "question": "TODO 这次运行要回答的一个问题",
+  "probes": [
+    {
+      "id": "P1",
+      "name": "TODO 物理量名称，例如单尖电流",
+      "basis": "TODO 预测从哪来：公式、代入的数、手算结果",
+      "before": [
+        "TODO 没过时不许提交的阶段名，例如 track"
+      ],
+      "sources": {
+        "main": "TODO 结果文件"
+      },
+      "expect": [
+        {
+          "select": "TODO 源名:键",
+          "op": "range",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    }
+  ],
   "criteria": [
-    {"id": "G1", "metric": "TODO 指标名", "op": ">=", "threshold": 0, "unit": "TODO"}
+    {
+      "id": "G1",
+      "metric": "TODO 指标名",
+      "op": ">=",
+      "threshold": 0,
+      "unit": "TODO"
+    }
   ],
   "validation": {
     "kind": "TODO analytic_limit | conservation | independent_method | literature_reproduction | experiment",
     "description": "TODO 怎么校验，用什么基准",
-    "shares_code_with_model": true
+    "shares_code_with_model": true,
+    "data": []
   },
   "on_fail": "TODO 不通过时怎么办"
 }

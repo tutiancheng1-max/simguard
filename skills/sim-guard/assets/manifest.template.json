@@ -3,12 +3,19 @@
   "line": "TODO",
   "solver": "TODO comsol | lumerical | fluent | matlab | python | other",
   "derived_from": [],
+  "libs": [],
+  "reads": [],
   "drivers": [],
   "outputs": [],
   "readback": {
-    "sources": {"model": "TODO 保存后的模型（.mph）或求解器导出的 JSON"},
+    "sources": {
+      "model": "TODO 保存后的模型（.mph）或求解器导出的 JSON"
+    },
     "expect": [
-      {"select": "model:TODO 键，先用 sg.py readback <文件> --list 查看", "op": "TODO equals | approx | range | isotropic | ..."}
+      {
+        "select": "model:TODO 键，先用 sg.py readback <文件> --list 查看",
+        "op": "TODO equals | approx | range | isotropic | ..."
+      }
     ]
   },
   "response_tests": [],
