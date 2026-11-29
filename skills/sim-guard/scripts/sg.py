@@ -12,7 +12,12 @@ sg.py —— sim-guard 的检查脚本，只依赖 Python 标准库。
   python sg.py submit <run_dir> --script x --sw comsol --name N [其他 simq 参数]
   python sg.py report <run_dir>                   检查报告并记录来源哈希
   python sg.py diagnose <job_id>                  按日志给失败任务分类
-  python sg.py taint <目录> --reason "..."        标记有错的运行，并列出所有从它派生的运行
+  python sg.py taint <目录或文件> --reason "..."  标记有错的运行，列出派生的运行和含相同代码的运行
+  python sg.py probe <run_dir> [--stage S]        判物理探针：0 通过，1 没过，3 还没有结果
+  python sg.py supersede <旧> --by <新> --reason "..."            标记旧运行已被取代
+  python sg.py promote <run_dir> --slot S --approved "用户原话"   设为当前基线
+  python sg.py baseline                           查看基线是否仍然有效
+  python sg.py lib publish <目录> --module M --note "..."         发布一个只读的公共库版本
 
 错误的分类和对应的检查见 references/failure-modes.md。
 退出码：0 = 通过，1 = 检查不通过，2 = 用法或配置错误。
@@ -84,6 +89,7 @@ PLACEHOLDER = "TODO"
 VALIDATION_KINDS = ("analytic_limit", "conservation", "independent_method", "literature_reproduction", "experiment")
 GATE_OPS = ("<", "<=", ">", ">=", "==", "within")
 REPORT_OVERALL = ("PASS", "PARTIAL", "FAIL", "BLOCKED")
+EXPLORE_OVERALL = ("EXPLORE", "BLOCKED")                # 探索态只给这两种结论
 REPORT_CHECK = ("PASS", "FAIL", "NOT_DONE", "NA")
 REPORT_VERDICT = ("PASS", "FAIL", "NOT_DONE")
 REQUIRED_CHECKS = ("resolution_convergence", "independent_validation", "readback")
@@ -118,6 +124,12 @@ except Exception:
 
 class UsageError(Exception):
     pass
+
+
+def sgx():
+    """v2 功能在 sgx.py；它也导入 sg，所以用到时才导入。"""
+    import sgx as mod
+    return mod
 
 
 def now_iso():
@@ -211,7 +223,9 @@ def reuse_markers(project):
 # ---------------------------------------------------------------- 判据
 
 def gate_errors(gate):
-    errs = []
+    if sgx().is_explore(gate):
+        return sgx().explore_errors(gate)
+    errs = sgx().probe_schema_errors(gate)
     if has_placeholder(gate):
         errs.append(T(f"gate.json 还有 {PLACEHOLDER} 没填", f"gate.json still has {PLACEHOLDER} to fill in"))
     if not gate.get("question"):
@@ -518,7 +532,7 @@ def check_value(rule, got):
     raise UsageError(T(f"未知的比较方式：{op}", f"unknown comparison op: {op}"))
 
 
-AGG_OPS = ("sum_approx", "converged")
+AGG_OPS = ("sum_approx", "converged", "all_equal", "ratio_within")
 
 
 def check_aggregate(rule, sources):
@@ -535,6 +549,17 @@ def check_aggregate(rule, sources):
         vals.append(num(flat[k]))
     if not all(math.isfinite(v) for v in vals):
         return [T(f"{keys}：有 NaN 或无穷大", f"{keys}: has NaN or infinity")]
+    if rule["op"] == "all_equal":                # 同一个物理常数在不同地方必须是同一个值
+        rel = float(rule.get("rel", 1e-9))
+        spread = (max(vals) - min(vals)) / max(max(abs(v) for v in vals), 1e-300)
+        return [] if spread <= rel else [T(f"{keys} 应该是同一个值，读到 {vals}", f"{keys} should be one value, got {vals}")]
+    if rule["op"] == "ratio_within":             # 第一个和第二个量的比值
+        lo, hi = rule.get("min"), rule.get("max")
+        if not vals[1] or (lo is None and hi is None):
+            return [T(f"{keys}：分母为 0，或没写上下限", f"{keys}: denominator is 0 or no bounds given")]
+        r = vals[0] / vals[1]
+        ok = (lo is None or r >= lo) and (hi is None or r <= hi)
+        return [] if ok else [T(f"{keys} 比值 {r:g}，期望在 [{lo}, {hi}] 内", f"{keys} ratio {r:g}, expected within [{lo}, {hi}]")]
     if rule["op"] == "sum_approx":
         want = float(rule["value"])
         tol = float(rule.get("rel", 1e-3)) * abs(want) + float(rule.get("abs", 0))
@@ -866,7 +891,7 @@ def lumapi_errors(run, manifest, script):
     return errs
 
 
-def preflight(run, script, sw=None):
+def preflight(run, script, sw=None, stage=None):
     """返回 ([(检查项, [错误])], gate 哈希)。"""
     if not (run / "manifest.json").is_file():
         return [("manifest", [T("缺少 manifest.json：先跑 sg.py init", "missing manifest.json: run sg.py init first")])], None
@@ -874,7 +899,10 @@ def preflight(run, script, sw=None):
     project = load_project(run)
     lock_errs, gate_sha = gate_lock_errors(run)
     gate = run / "gate.json"
-    gate_errs = gate_errors(read_json(gate)) if gate.is_file() else []
+    gate_data = read_json(gate) if gate.is_file() else {}
+    gate_errs = gate_errors(gate_data) if gate_data else []
+    for note in sgx().superseded_notes(run, manifest):
+        print(T(f"提醒：{note}", f"note: {note}"))
     solver_errs = lumapi_errors(run, manifest, script)
     if sw and manifest.get("solver") and sw != manifest["solver"]:
         solver_errs.append(T(f"--sw {sw} 和 manifest.solver {manifest['solver']} 不一致",
@@ -885,6 +913,12 @@ def preflight(run, script, sw=None):
         (T("判据冻结", "criteria frozen"), lock_errs + gate_errs),
         (T("求解器类型", "solver type"), solver_errs),
         (T("驱动来源和错误写法", "driver provenance and bad patterns"), provenance_errors(run, manifest, project, script)),
+        (T("公共库版本", "library versions"), sgx().lib_errors(manifest, project) +
+         sgx().lib_ref_errors(run, manifest, project, script)),
+        (T("跨运行引用", "cross-run reads"), sgx().cross_run_errors(run, manifest, project)),
+        (T("物理探针", "physics probes"), [] if gate_errs else sgx().probe_gate_errors(run, stage)),
+        (T("调参和验收数据分开", "tuning and validation data separate"), sgx().data_split_errors(run, manifest, gate_data)),
+        (T("探索任务数", "explore job budget"), sgx().explore_submit_errors(gate_data, manifest)),
         (T("模型读回", "model readback"), readback_errors(run, manifest, project)),
         (T("开关和响应测试", "switch and response tests"), response_errors(run, manifest.get("switch_tests"), T("开关测试", "switch test")) +
          response_errors(run, manifest.get("response_tests"))),
@@ -896,6 +930,7 @@ def receipt_inputs(run, manifest, script):
     """回执覆盖的文件：脚本、run 目录里的代码、判据和读回文件。提交后改了任何一个，simq 都会拒绝。"""
     files = set(scan_targets(run, manifest, script))
     files.add((run / "gate.json").resolve())
+    files |= sgx().lib_inputs(manifest, load_project(run))
     rb = manifest.get("readback") if isinstance(manifest.get("readback"), dict) else {}
     paths, _, _, _ = readback_plan(rb, load_project(run))
     files |= {(run / p).resolve() for p in paths.values() if (run / p).is_file()}
@@ -907,9 +942,9 @@ def receipt_inputs(run, manifest, script):
     return out
 
 
-def run_preflight(run, script, sw=None):
+def run_preflight(run, script, sw=None, stage=None):
     """跑检查、写回执。放在 run 目录的 .simguard/ 下，simq 会核对。"""
-    results, gate_sha = preflight(run, script, sw)
+    results, gate_sha = preflight(run, script, sw, stage)
     passed = all(not errs for _, errs in results)
     for name, errs in results:
         print(f"[{'PASS' if not errs else 'FAIL'}] {name}")
@@ -937,7 +972,7 @@ def resolve_script(run, script):
 
 def cmd_preflight(a):
     run = pathlib.Path(a.run_dir).resolve()
-    return 0 if run_preflight(run, resolve_script(run, a.script), a.sw)[0] else 1
+    return 0 if run_preflight(run, resolve_script(run, a.script), a.sw, a.stage)[0] else 1
 
 
 def find_simq(a, project):
@@ -963,7 +998,7 @@ def cmd_submit(a, extra):
     run = pathlib.Path(a.run_dir).resolve()
     script = resolve_script(run, a.script).resolve()
     simq = find_simq(a, load_project(run))
-    passed, gate_sha = run_preflight(run, script, a.sw)
+    passed, gate_sha = run_preflight(run, script, a.sw, a.stage)
     if not passed:
         return 1
     manifest = read_json(run / "manifest.json")
@@ -1084,6 +1119,12 @@ def parse_report(text):
     return overall, checks, rows
 
 
+def verdict_of(cell):
+    """取结论开头的词：允许加粗和后面的说明，例如 **FAIL**（超 1.7 µm）。"""
+    m = re.match(r"[*_\s]*(PASS|FAIL|NOT_DONE)(?![A-Za-z_])", cell, re.I)
+    return m[1].upper() if m else None
+
+
 def criteria_errors(rows, criteria, overall):
     errs = []
     verdicts = {}
@@ -1095,7 +1136,7 @@ def criteria_errors(rows, criteria, overall):
                            f"criterion {cid} needs exactly one row in the criteria results table (now {len(mine)}): "
                            f"id, measured value, threshold, verdict"))
             continue
-        verdict = mine[0][-1].upper()
+        verdict = verdict_of(mine[0][-1])
         if verdict not in REPORT_VERDICT:
             errs.append(T(f"判据 {cid} 的结论只能是 {REPORT_VERDICT}，现在是“{mine[0][-1]}”",
                            f"verdict of criterion {cid} must be one of {REPORT_VERDICT}, got \"{mine[0][-1]}\""))
@@ -1121,9 +1162,26 @@ def report_errors(run, project):
     errs = []
     if PLACEHOLDER in text:
         errs.append(T(f"REPORT.md 还有 {PLACEHOLDER} 没填；按模板填写所有段落", f"REPORT.md still has {PLACEHOLDER}; fill in every section of the template"))
-    overall, checks, rows = parse_report(text)
+    gate_f = run / "gate.json"
+    gate = read_json(gate_f) if gate_f.is_file() else {}
+    overall = parse_report(text)[0]
+    if sgx().is_explore(gate):
+        if overall not in EXPLORE_OVERALL:
+            errs.append(T(f"探索的 Overall 只能是 {EXPLORE_OVERALL}：没有独立校验，不能给 PASS 或 FAIL",
+                          f"explore Overall must be one of {EXPLORE_OVERALL}: no independent validation, so no PASS or FAIL"))
+        return errs
     if overall not in REPORT_OVERALL:
         errs.append(T(f"Overall 只能是 {REPORT_OVERALL}", f"Overall must be one of {REPORT_OVERALL}"))
+    audit = run / sgx().AUDIT
+    audit_text = audit.read_text(encoding="utf-8-sig") if audit.is_file() else None
+    if audit_text is None and "probes" in gate:        # 新判据（有 probes 字段）必须配 AUDIT.md；旧运行只有 REPORT.md
+        errs.append(T("缺少 AUDIT.md：核对表写在 AUDIT.md", "missing AUDIT.md: put the audit tables there"))
+    if audit_text is not None and PLACEHOLDER in audit_text:
+        errs.append(T(f"AUDIT.md 还有 {PLACEHOLDER} 没填", f"AUDIT.md still has {PLACEHOLDER} to fill in"))
+    _, checks, rows = parse_report(text if audit_text is None else audit_text)
+    if audit_text is not None:
+        errs += sgx().split_report_errors(run, text, audit_text, checks, rows, gate)
+    errs += sgx().probe_report_errors(run, overall)
     required = list(REQUIRED_CHECKS) + list(project.get("required_report_checks", []))
     for name in required:
         if name not in checks:
@@ -1140,10 +1198,10 @@ def report_errors(run, project):
     bad = [n for n in required if checks.get(n, ("",))[0] in ("NOT_DONE", "FAIL")]
     if overall == "PASS" and bad:
         errs.append(T(f"Overall 不能写 PASS：{bad} 没做或没通过；应写 PARTIAL 或 FAIL", f"Overall cannot be PASS: {bad} not done or failed; use PARTIAL or FAIL"))
-    gate_f = run / "gate.json"
-    if gate_f.is_file():
-        errs += criteria_errors(rows, read_json(gate_f).get("criteria", []), overall)
+    if gate:
+        errs += criteria_errors(rows, gate.get("criteria", []), overall)
     if manifest:
+        errs += sgx().explore_source_errors(run, manifest)
         res_errs = result_errors(run, manifest)
         if res_errs and overall == "PASS":
             errs += [T(f"结果检查不通过，Overall 不能写 PASS：{e}", f"result check failed, Overall cannot be PASS: {e}") for e in res_errs]
@@ -1174,10 +1232,12 @@ def cmd_report(a):
     for rel in (manifest.get("drivers") or []) + (manifest.get("outputs") or []) + rb_paths:
         p = run / rel
         files[rel] = sha256_file(p) if p.is_file() else None
+    for f in sorted(sgx().lib_inputs(manifest, load_project(run))):
+        files[str(f)] = sha256_file(f)
     missing = [k for k, v in files.items() if v is None]
     write_json(run / "provenance.json", {"created": now_iso(), "gate_sha256": gate_sha,
                                          "jobs": manifest.get("jobs") or [], "derived_from": manifest.get("derived_from") or [],
-                                         "files": files})
+                                         "libs": manifest.get("libs") or [], "files": files})
     if missing:
         return fail_list(T("来源文件缺失", "source files missing"), missing)
     print(T("报告合格，已写 provenance.json", "report OK, wrote provenance.json"))
@@ -1197,11 +1257,13 @@ def run_inputs(run):
         manifest = read_json(run / "manifest.json")
     except UsageError:
         return []
-    return [(run / p).resolve() for p in (manifest.get("derived_from") or []) + (manifest.get("drivers") or [])]
+    paths = (manifest.get("derived_from") or []) + (manifest.get("drivers") or []) + sgx().declared_reads(manifest)
+    return [(run / p).resolve() for p in paths if p] + [d for _, d in sgx().lib_dirs(manifest, load_project(run))]
 
 
 def cmd_taint(a):
     bad = pathlib.Path(a.path).resolve()
+    bad_hashes = sgx().code_hashes(bad) if bad.exists() else {}
     if bad.is_file():
         bad = bad.parent
         print(T(f"标记以目录为单位：{bad}", f"marking works per directory: {bad}"))
@@ -1236,9 +1298,19 @@ def cmd_taint(a):
             if not m.exists():
                 m.write_text(T(f"# 不可复用（继承）\n\n{now_iso()}\n\n来源 {bad} 有错：{a.reason}\n",
                                f"# Do not reuse (inherited)\n\n{now_iso()}\n\nsource {bad} is wrong: {a.reason}\n"), encoding="utf-8")
+    copies = {r: h for r, h in sgx().same_code_runs(bad_hashes, runs).items() if r not in affected}
+    if copies:
+        print(T(f"另有 {len(copies)} 个运行没声明派生，但有完全相同的代码文件（按哈希，要逐个确认）：",
+                f"{len(copies)} more run(s) do not declare it but contain identical code files (by hash, check each):"))
+        for r, hits in copies.items():
+            print(f"  {r}  " + ", ".join(f"{f.name} = {o.name}" for f, o in hits[:3]))
+    touched = {bad, *(r.resolve() for r in affected)}
+    for slot, e in sgx().baseline_entries(root).items():
+        if (root / e["run"]).resolve() in touched:
+            print(T(f"注意：当前基线 {slot} 受影响（{e['run']}）", f"WARNING: current baseline {slot} is affected ({e['run']})"))
     print(T("这些运行的数字可能受影响。告诉用户，不要静默修复。", "numbers from these runs may be affected. Tell the user; do not fix silently.")
-          if affected else T("没有发现派生运行。", "no derived runs found."))
-    return 1 if affected else 0
+          if affected or copies else T("没有发现派生运行。", "no derived runs found."))
+    return 1 if affected or copies else 0
 
 
 # ---------------------------------------------------------------- init
@@ -1246,8 +1318,13 @@ def cmd_taint(a):
 def cmd_init(a):
     run = pathlib.Path(a.run_dir)
     run.mkdir(parents=True, exist_ok=True)
-    for src, dst in (("gate.template.json", "gate.json"), ("manifest.template.json", "manifest.json"),
-                     ("REPORT.template.md", "REPORT.md")):
+    if a.mode == "explore":
+        files = (("gate_explore.template.json", "gate.json"), ("manifest.template.json", "manifest.json"),
+                 ("REPORT_explore.template.md", "REPORT.md"))
+    else:
+        files = (("gate.template.json", "gate.json"), ("manifest.template.json", "manifest.json"),
+                 ("REPORT.template.md", "REPORT.md"), ("AUDIT.template.md", "AUDIT.md"))
+    for src, dst in files:
         if LANG == "en":
             src = src.replace(".template.", ".template.en.")   # 英文模板；zh 和 both 用中文
         if (run / dst).exists():
@@ -1270,6 +1347,8 @@ def main():
     sub = ap.add_subparsers(dest="command", required=True)
     s = sub.add_parser("init")
     s.add_argument("run_dir")
+    s.add_argument("--mode", choices=("verify", "explore"), default="verify",
+                   help=T("explore：可以调参，但不给 PASS", "explore: may tune parameters, never gives PASS"))
     s = sub.add_parser("freeze")
     s.add_argument("run_dir")
     s.add_argument("--amend", help=T("改已冻结判据的原因，必须已得到用户同意", "reason for changing frozen criteria; needs user approval"))
@@ -1283,12 +1362,14 @@ def main():
     s.add_argument("run_dir")
     s.add_argument("--script", required=True)
     s.add_argument("--sw")
+    s.add_argument("--stage", help=T("阶段名；判据有物理探针时必须写", "stage name; required when the gate has probes"))
     s = sub.add_parser("submit", help=T("其余参数原样传给 simq submit，如 --est 3 --after <id>", "other args go to simq submit as is, e.g. --est 3 --after <id>"))
     s.add_argument("run_dir")
     s.add_argument("--script", required=True)
     s.add_argument("--sw", required=True)
     s.add_argument("--name")
     s.add_argument("--simq")
+    s.add_argument("--stage", help=T("阶段名；判据有物理探针时必须写", "stage name; required when the gate has probes"))
     s = sub.add_parser("report")
     s.add_argument("run_dir")
     s = sub.add_parser("diagnose", help=T("按日志给失败任务分类", "classify a failed job from its log"))
@@ -1300,13 +1381,36 @@ def main():
     s.add_argument("--root", help=T("在哪个目录下找派生运行；默认项目根", "where to look for derived runs; default: project root"))
     s.add_argument("--mark", action="store_true", help=T("同时在受影响的运行里写 DO_NOT_REUSE.md", "also write DO_NOT_REUSE.md into affected runs"))
 
+    s = sub.add_parser("probe", help=T("判物理探针", "judge the physics probes"))
+    s.add_argument("run_dir")
+    s.add_argument("--stage")
+    s = sub.add_parser("supersede", help=T("标记旧运行已被取代", "mark an old run as superseded"))
+    s.add_argument("old")
+    s.add_argument("--by", required=True)
+    s.add_argument("--reason", required=True)
+    s = sub.add_parser("promote", help=T("设为当前基线；只有用户明确同意才能用", "set the current baseline; only with explicit user approval"))
+    s.add_argument("run_dir")
+    s.add_argument("--slot", required=True, help=T("这条基线的用途，例如 electron-source", "what this baseline is for, e.g. electron-source"))
+    s.add_argument("--approved", required=True, help=T("用户同意的原话", "the user's own words of approval"))
+    s.add_argument("--root")
+    s = sub.add_parser("baseline", help=T("查看当前基线", "show the current baseline"))
+    s.add_argument("--root")
+    s = sub.add_parser("lib", help=T("带版本的公共库", "versioned shared library"))
+    s.add_argument("action", choices=("publish",))
+    s.add_argument("src")
+    s.add_argument("--module", required=True)
+    s.add_argument("--note", required=True)
+    s.add_argument("--root")
+
     a, extra = ap.parse_known_args()
     if extra and a.command != "submit":
         ap.error(T(f"未知参数：{extra}", f"unknown arguments: {extra}"))
     try:
         if a.command == "submit":
             return cmd_submit(a, extra)
-        return {"init": cmd_init, "freeze": cmd_freeze, "scan": cmd_scan, "readback": cmd_readback,
+        x = sgx()
+        return {"probe": x.cmd_probe, "supersede": x.cmd_supersede, "promote": x.cmd_promote,
+                "baseline": x.cmd_baseline, "lib": x.cmd_lib_publish, "init": cmd_init, "freeze": cmd_freeze, "scan": cmd_scan, "readback": cmd_readback,
                 "preflight": cmd_preflight, "report": cmd_report, "diagnose": cmd_diagnose,
                 "taint": cmd_taint}[a.command](a)
     except UsageError as e:
@@ -1315,4 +1419,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules["sg"] = sys.modules["__main__"]      # sgx 里的 import sg 拿到的是同一个模块
     sys.exit(main())

@@ -59,6 +59,7 @@ python sweep.py collect sweep.json
 | `memory` | 停下：减少线程或规模，更新内存估计 |
 | `convergence` | 停下：先诊断，同一问题最多重试 2 次 |
 | `config`、`preflight` | 停下：修复脚本或模型 |
+| `probe` | 停下：前一阶段的结果和冻结的手算预测不符；找原因，不要改预测 |
 | `false_done` | 停下：显示 done，但没有这次的产物，或 JSON 产物读不出、含 NaN |
 | `error` | 停下：这个算例的文件坏了，例如 manifest 不是合法 JSON；其他算例照常推进 |
 

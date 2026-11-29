@@ -680,6 +680,10 @@ def dispatcher_loop():
                    "stop signal received; dispatcher exiting (running jobs are not affected)"))
             if queue_hold_at is not None:
                 vote(cfg, "done", "simq 队列")
+            try:
+                DISP_FILE.unlink()               # 不留旧心跳：否则 45 秒内的 submit 会以为调度器还在
+            except OSError:
+                pass
             return
         time.sleep(cfg.get("poll_s", 10))
 

@@ -3,12 +3,19 @@
   "line": "TODO",
   "solver": "TODO comsol | lumerical | fluent | matlab | python | other",
   "derived_from": [],
+  "libs": [],
+  "reads": [],
   "drivers": [],
   "outputs": [],
   "readback": {
-    "sources": {"model": "TODO saved model (.mph) or solver-exported JSON"},
+    "sources": {
+      "model": "TODO saved model (.mph) or solver-exported JSON"
+    },
     "expect": [
-      {"select": "model:TODO key; list keys first with sg.py readback <file> --list", "op": "TODO equals | approx | range | isotropic | ..."}
+      {
+        "select": "model:TODO key; list keys first with sg.py readback <file> --list",
+        "op": "TODO equals | approx | range | isotropic | ..."
+      }
     ]
   },
   "response_tests": [],

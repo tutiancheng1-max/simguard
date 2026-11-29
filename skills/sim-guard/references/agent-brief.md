@@ -15,11 +15,11 @@ run 目录：<绝对路径>。只能写这个目录。
 2. 用 <sg.py 的绝对路径> 按顺序执行：init、填写、freeze、preflight 或 submit、写报告后 report。
    流程说明见 <SKILL.md 的绝对路径>。
 3. preflight 不通过就修复问题，不要绕过它，也不要为了通过而改清单。
-4. 判据冻结后不能改。结果不通过就如实写 FAIL。
+4. 判据和探针的预测冻结后不能改。结果不通过就如实写 FAIL；探针没过就停下报告，不提交后面的阶段。
 5. 不改论文，不删文件，不改 simq 配置，不用 --prio，不关机，不对外发送任何内容。
 6. 可撤回的技术选择按你的推荐继续并记录；改判据或扩大范围时停下来报告。
 
-结束时报告：Overall 状态、REPORT.md 路径、job id、没做的检查，以及任何偏离计划的地方。
+结束时报告：Overall 状态、REPORT.md 和 AUDIT.md 路径、job id、没做的检查，以及任何偏离计划的地方。
 ```
 
 派出后，用 `sg.py report <run_dir>` 和 `simq status <id>` 核实，不要只听子 agent 的总结。

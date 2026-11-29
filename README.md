@@ -26,7 +26,7 @@ The detailed docs inside the skill (under `skills/sim-guard/`) are currently in 
 
 ## What it solves
 
-The most expensive simulation errors are the ones where the model runs, the result looks reasonable, and it is still wrong. These errors fall into four general classes, each with its own checks. The full taxonomy is in [failure-modes.md](skills/sim-guard/references/failure-modes.md).
+The most expensive simulation errors are the ones where the model runs, the result looks reasonable, and it is still wrong. These errors fall into five general classes, each with its own checks. The full taxonomy is in [failure-modes.md](skills/sim-guard/references/failure-modes.md).
 
 | Class | General form | Examples | Mechanism |
 |---|---|---|---|
@@ -34,6 +34,7 @@ The most expensive simulation errors are the ones where the model runs, the resu
 | B Execution | The result was not produced by this run | Error but exit code 0; NaN in results; driver edited after submission | Log error markers, output freshness and finite-value checks; preflight receipt covers scripts, drivers, criteria and model |
 | C Validation | The check cannot fail | Benchmark shares the model's bug; all mesh levels give identical results; conservation not closed | Validation must be independent of model code; `converged` and `sum_approx` result expectations |
 | D Process | The workflow was bypassed | Thresholds changed after seeing results; copying from an old buggy script; bypassing the queue | Criteria frozen, hash checked at submit, report and collect; `DO_NOT_REUSE` markers and `sg.py taint` trace downstream runs; work-scope and queue receipts |
+| E Early stop | Wrong from the first stage, computed to the end anyway | Current 7 orders too low; one constant with two values; validating on the data used for tuning | Physics probes frozen with the criteria block later stages; `all_equal`; explore runs declare their calibration data and can never claim PASS |
 
 When a new error shows up, classify it using the steps at the top of failure-modes.md, then add a check that catches it automatically. That way the same class of error does not happen twice.
 
@@ -80,6 +81,8 @@ See [simguard.project.example.json](skills/sim-guard/assets/simguard.project.exa
 | `readback_expect` | Readback expectations applied to every run in the project |
 | `builtin_readback` | Set to `false` to turn off the built-in tensor check |
 | `required_report_checks` | Extra checks the report must answer |
+| `code_library` | Directory of the versioned shared code, default `code` |
+| `strict_cross_run` | `true`: code that names another run must declare it in `derived_from` or `reads` |
 
 **5. Add the rule to the project's CLAUDE.md (recommended)**
 
@@ -96,8 +99,8 @@ Ask for a simulation task in Claude Code and the skill triggers automatically. T
 python sg.py init runs\case1
 # fill in gate.json and manifest.json
 python sg.py freeze runs\case1
-python sg.py submit runs\case1 --script run.ps1 --sw comsol --est 3
-# after the solve finishes, fill in REPORT.md
+python sg.py submit runs\case1 --script run.ps1 --sw comsol --stage main --est 3
+# after the solve finishes, fill in REPORT.md (for people) and AUDIT.md (tables); failures may not be missing from REPORT.md
 python sg.py report runs\case1
 ```
 
@@ -107,7 +110,12 @@ You can also check existing files by hand:
 python sg.py readback model.mph            # built-in tensor check
 python sg.py readback model.mph --list     # list all parameters, physics and material settings in the model
 python sg.py scan path\to\drivers
-python sg.py taint runs\old_run --reason "only one tensor component set"   # find every run derived from it
+python sg.py taint runs\old_run --reason "only one tensor component set"   # find every run derived from it, or holding identical code
+python sg.py probe runs\case1                                              # judge the predictions frozen before the run
+python sg.py init runs\try1 --mode explore                                 # tune freely, never gives PASS
+python sg.py lib publish dev\tracker --module tracker --note "first"       # read-only shared code, referenced as tracker/v1
+python sg.py supersede runs\old --by runs\new --reason "..."
+python sg.py promote runs\case1 --slot source --approved "user's words"    # writes CURRENT_BASELINE.md
 ```
 
 A readback expectation in `manifest.json` looks like this (run `sg.py readback <file> --list` to see the available keys):
@@ -151,6 +159,7 @@ These checks reduce errors; they do not prove the model is correct.
 - The built-in `no_partial_default` is a heuristic: a genuinely anisotropic tensor with a component that happens to equal 1 will be flagged, and must be listed in `readback.allow` with a reason.
 - `manifest`, `gate` and the report are filled in by the agent. Whether `shares_code_with_model` is true and whether report evidence is reliable can only be seen as records by the scripts; a human or another agent needs to review them. Response-test numbers can be read from result files, but which file belongs to which run is still written by the agent.
 - Empty `response_tests`, `switch_tests` and `literature` are treated as "nothing applies".
+- Probes only catch what the prediction covers; a wrong prediction or an overly wide range passes. Whether two descriptions mean the same data set is judged by file content or name only.
 - Receipts are plain files. These checks guard against oversight and shortcuts, not deliberate forgery.
 - Freezing criteria only prevents changing them after the run; it does not make the criteria themselves sound.
 - Without a hook, an agent can still start a solver directly.

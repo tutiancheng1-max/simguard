@@ -29,6 +29,7 @@ import sys
 import time
 
 import sg
+import sgx
 
 
 LANG, T = sg.LANG, sg.T
@@ -247,9 +248,13 @@ def supports_smoke(simq):
 def submit_stage(simq, run, sweep, stage, rec):
     script = sg.resolve_script(run, stage["script"]).resolve()
     gate_sha = None
+    errs = sgx.probe_gate_errors(run, stage["name"])
+    if errs:
+        rec.update(status="needs_attention", cause="probe", detail=errs)
+        return
     if stage.get("guarded"):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            passed, gate_sha = sg.run_preflight(run, script, sweep["solver"])
+            passed, gate_sha = sg.run_preflight(run, script, sweep["solver"], stage["name"])
         if not passed:
             rec.update(status="needs_attention", cause="preflight",
                        detail=[x.strip() for x in out.getvalue().splitlines() if x.strip().startswith("- ")])

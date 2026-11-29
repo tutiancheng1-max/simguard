@@ -1,0 +1,32 @@
+{
+  "mode": "explore",
+  "question": "TODO what you want to find out",
+  "tunable": [
+    "TODO parameters that may change and their physical range"
+  ],
+  "calibration_data": [
+    "TODO data looked at while tuning; use an empty list if none"
+  ],
+  "max_jobs": 5,
+  "probes": [
+    {
+      "id": "P1",
+      "name": "TODO physical quantity, e.g. current per tip",
+      "basis": "TODO where the prediction comes from: formula, numbers, hand result",
+      "before": [
+        "TODO stage that must not be submitted if this fails, e.g. track"
+      ],
+      "sources": {
+        "main": "TODO result file"
+      },
+      "expect": [
+        {
+          "select": "TODO source:key",
+          "op": "range",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    }
+  ]
+}

@@ -1,35 +1,21 @@
-# TODO run name
+# TODO what this run computed, in one sentence
 
 Overall: TODO
 
-`Overall` must be PASS, PARTIAL, FAIL or BLOCKED. If a required check is not done or failed, it cannot be PASS.
+## What happened physically
 
-## Criteria results
+TODO mechanism and key numbers first, in full sentences, no codenames. How far from the hand prediction made before the run?
 
-Answer `gate.json` item by item: exactly one row per criterion, id identical to gate.json, verdict only PASS, FAIL or NOT_DONE.
+TODO one main figure: ![caption](path); if none, write a line "No figure: reason"
 
-| id | measured | threshold | verdict |
-|---|---|---|---|
-| TODO | | | |
+## What this shows and what it does not
 
-## Checks
+TODO mark every key number as estimate, upper bound or lower bound, and the idealisations it depends on.
 
-Status must be PASS, FAIL, NOT_DONE or NA. PASS or NA needs evidence or a reason. independent_validation cannot be NA; readback can be NA only when there is no solver model.
+## Failed or not done
 
-| check | status | evidence |
-|---|---|---|
-| resolution_convergence | NOT_DONE | |
-| independent_validation | NOT_DONE | |
-| readback | NOT_DONE | |
+TODO criteria and probes that failed, checks not done, and what that means for the conclusion; write "None" if all passed.
 
-## Conclusions and limits
+## Next
 
-TODO what this result shows and what it does not. For each key number say whether it is an estimate, an upper bound or a lower bound, and which idealizations it depends on.
-
-## Deviations from plan and decisions taken on the recommended option
-
-TODO write "none" if there are none.
-
-## Sources
-
-TODO job ids, model and script paths.
+TODO recommendation and decisions for the user; write "None" if there are none.

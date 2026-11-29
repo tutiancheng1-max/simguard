@@ -48,6 +48,7 @@ class Base(unittest.TestCase):
         self.script = self.run_dir / "run.ps1"
         self.script.write_text("exit 0\n", encoding="utf-8")
         make_mph(self.run_dir / "m.mph", GOOD_C)
+        (self.run_dir / "AUDIT.md").unlink()         # 这里的判据是旧格式（没有 probes），用单文件报告
 
     def write(self):
         (self.run_dir / "gate.json").write_text(json.dumps(self.gate), encoding="utf-8")
@@ -225,6 +226,15 @@ class Report(Base):
         r = run("report", self.run_dir)
         self.assertEqual(r.returncode, 1)
         self.assertIn("判据 ['G1']", r.stdout)
+
+    def test_verdict_may_carry_a_note(self):
+        self.ready()
+        self.report("PASS", g1="PASS（余量 2.04 µm）")
+        self.assertEqual(run("report", self.run_dir).returncode, 0)
+        self.report("PASS", g1="**FAIL**（超 1.67 µm）")
+        self.assertIn("判据 ['G1']", run("report", self.run_dir).stdout)
+        self.report("PARTIAL", g1="PASSED?")
+        self.assertIn("结论只能是", run("report", self.run_dir).stdout)
 
     def test_criterion_id_must_be_its_own_row(self):
         self.gate["criteria"][0]["id"] = "1"          # 旧版只做子串匹配，"1" 几乎总能匹配上
@@ -454,6 +464,14 @@ class SimqGate(Base):
         make_mph(self.run_dir / "m.mph", BAD_C.replace("'1'", "'k'"))    # 读回过的模型被换掉
         self.assertIn("m.mph", self.simq("--script", str(self.script)).stderr)
 
+    def test_stop_leaves_no_stale_heartbeat(self):
+        self.ready()
+        self.preflight()
+        self.assertEqual(self.simq("--script", str(self.script)).returncode, 0)
+        self.assertTrue((self.home / "dispatcher.json").exists())
+        self.stop()
+        self.assertFalse((self.home / "dispatcher.json").exists())
+
     def test_relative_script_resolves_against_cwd(self):
         self.ready()
         self.assertEqual(self.preflight().returncode, 0)
@@ -546,7 +564,7 @@ class Language(unittest.TestCase):
         r = self.sg("en", "init", run_dir)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("created: REPORT.md", r.stdout)
-        report = (run_dir / "REPORT.md").read_text(encoding="utf-8")
+        report = (run_dir / "AUDIT.md").read_text(encoding="utf-8")
         self.assertIn("## Criteria results", report)
         self.assertIn("TODO the one question", (run_dir / "gate.json").read_text(encoding="utf-8"))
 
@@ -567,7 +585,7 @@ class Language(unittest.TestCase):
         run_dir = self.dir / "run_both"
         r = self.sg("both", "init", run_dir)
         self.assertIn("已生成：REPORT.md / created: REPORT.md", r.stdout)
-        self.assertIn("## 判据结果", (run_dir / "REPORT.md").read_text(encoding="utf-8"))
+        self.assertIn("## 判据结果", (run_dir / "AUDIT.md").read_text(encoding="utf-8"))
 
     def test_classify_failure_english(self):
         sys.path.insert(0, str(SG.parent))

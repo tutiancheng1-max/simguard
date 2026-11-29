@@ -1,0 +1,32 @@
+{
+  "mode": "explore",
+  "question": "TODO 想摸清的问题",
+  "tunable": [
+    "TODO 允许调的参数和物理范围"
+  ],
+  "calibration_data": [
+    "TODO 调参时看的数据；没有就改成空列表"
+  ],
+  "max_jobs": 5,
+  "probes": [
+    {
+      "id": "P1",
+      "name": "TODO 物理量名称，例如单尖电流",
+      "basis": "TODO 预测从哪来：公式、代入的数、手算结果",
+      "before": [
+        "TODO 没过时不许提交的阶段名，例如 track"
+      ],
+      "sources": {
+        "main": "TODO 结果文件"
+      },
+      "expect": [
+        {
+          "select": "TODO 源名:键",
+          "op": "range",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    }
+  ]
+}

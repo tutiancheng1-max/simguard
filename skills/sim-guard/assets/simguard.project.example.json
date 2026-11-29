@@ -17,5 +17,7 @@
     {"select": "*:material/*/*/thermalconductivity", "op": "nonzero"}
   ],
   "builtin_readback": true,
-  "required_report_checks": ["energy_balance"]
+  "required_report_checks": ["energy_balance"],
+  "code_library": "code",
+  "strict_cross_run": false
 }
